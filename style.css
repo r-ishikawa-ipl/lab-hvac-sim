@@ -1,0 +1,744 @@
+/* ==========================================================================
+   実験室 空調・換気・陰陽圧シミュレーター スタイルシート
+   ========================================================================== */
+
+:root {
+  --bg-page: #f1f5f9;
+  --bg-panel: #ffffff;
+  --bg-subtle: #f8fafc;
+  --border-color: #cbd5e1;
+  --border-light: #e2e8f0;
+  --text-main: #0f172a;
+  --text-muted: #475569;
+  --text-light: #64748b;
+
+  /* 陰陽圧状態カラー（陰圧＝青、陽圧＝紫、差なし＝グレー） */
+  --neg-primary: #0369a1;
+  --neg-bg: #e0f2fe;
+  --neg-border: #38bdf8;
+  --neg-room-fill: #eff8ff;
+
+  --pos-primary: #6d28d9;
+  --pos-bg: #f3e8ff;
+  --pos-border: #a855f7;
+  --pos-room-fill: #faf5ff;
+
+  --neutral-primary: #334155;
+  --neutral-bg: #e2e8f0;
+  --neutral-border: #94a3b8;
+  --neutral-room-fill: #f8fafc;
+
+  /* 注意喚起（黄色）とエラー（赤） */
+  --warn-bg: #fef3c7;
+  --warn-border: #f59e0b;
+  --warn-text: #78350f;
+
+  --info-bg: #ecfeff;
+  --info-border: #06b6d4;
+  --info-text: #155e75;
+
+  --error-bg: #fef2f2;
+  --error-border: #ef4444;
+  --error-text: #991b1b;
+
+  --accent: #0284c7;
+  --accent-hover: #0369a1;
+
+  --radius-lg: 14px;
+  --radius-md: 10px;
+  --radius-sm: 6px;
+  --shadow-sm: 0 1px 3px rgba(15, 23, 42, 0.08);
+  --shadow-md: 0 4px 14px rgba(15, 23, 42, 0.08);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  font-family: "BIZ UDPGothic", "Hiragino Kaku Gothic ProN", "Yu Gothic UI", "Meiryo", sans-serif;
+  color: var(--text-main);
+  background-color: var(--bg-page);
+  line-height: 1.55;
+}
+
+.app-shell {
+  max-width: 1320px;
+  margin: 0 auto;
+  padding: 20px 20px 36px;
+}
+
+/* ヘッダー */
+.app-header {
+  margin-bottom: 18px;
+}
+
+.app-header h1 {
+  margin: 0 0 6px;
+  font-size: 1.45rem;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+}
+
+.header-subtitle {
+  margin: 0;
+  font-size: 0.92rem;
+  color: var(--text-muted);
+}
+
+/* 2エリア分割レイアウト */
+.main-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) minmax(340px, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+
+.panel {
+  background: var(--bg-panel);
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-md);
+  padding: 20px;
+}
+
+.panel-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 14px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--border-light);
+}
+
+.panel-header h2 {
+  margin: 0;
+  font-size: 1.15rem;
+  font-weight: 700;
+}
+
+/* 陰陽圧状態バッジ */
+.status-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  font-size: 0.9rem;
+  font-weight: 700;
+  border: 1.5px solid transparent;
+  transition: background-color 0.2s ease, color 0.2s ease, border-color 0.2s ease;
+}
+
+.status-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background-color: currentColor;
+}
+
+.status-badge.status-negative {
+  background-color: var(--neg-bg);
+  color: var(--neg-primary);
+  border-color: var(--neg-border);
+}
+
+.status-badge.status-positive {
+  background-color: var(--pos-bg);
+  color: var(--pos-primary);
+  border-color: var(--pos-border);
+}
+
+.status-badge.status-neutral {
+  background-color: var(--neutral-bg);
+  color: var(--neutral-primary);
+  border-color: var(--neutral-border);
+}
+
+/* 説明文・警告バナー */
+.alerts-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.pressure-description {
+  margin: 0;
+  font-size: 0.92rem;
+  color: var(--text-muted);
+}
+
+.warning-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  background-color: var(--warn-bg);
+  border: 2px solid var(--warn-border);
+  color: var(--warn-text);
+}
+
+.warning-banner[hidden],
+.info-banner[hidden],
+.error-box[hidden],
+.pending-badge[hidden] {
+  display: none;
+}
+
+.warning-icon {
+  flex: 0 0 auto;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background-color: var(--warn-border);
+  color: #ffffff;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.9rem;
+  margin-top: 2px;
+}
+
+.warning-content strong {
+  display: block;
+  font-size: 0.94rem;
+  margin-bottom: 2px;
+}
+
+.warning-content p {
+  margin: 0;
+  font-size: 0.85rem;
+}
+
+.info-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 14px;
+  border-radius: var(--radius-md);
+  background-color: var(--info-bg);
+  border: 1.5px solid var(--info-border);
+  color: var(--info-text);
+  font-size: 0.86rem;
+}
+
+.info-banner p {
+  margin: 0;
+}
+
+.info-icon {
+  flex: 0 0 auto;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background-color: var(--info-border);
+  color: #ffffff;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.8rem;
+  margin-top: 1px;
+}
+
+/* 部屋図示カード */
+.diagram-card {
+  background-color: var(--bg-subtle);
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-md);
+  padding: 12px;
+  margin-bottom: 16px;
+}
+
+.diagram-wrapper {
+  width: 100%;
+  overflow: hidden;
+}
+
+.room-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+/* SVG内部テキスト・状態色 */
+.svg-zone-label {
+  font-size: 13px;
+  font-weight: 700;
+  fill: #64748b;
+}
+
+.svg-room-box {
+  stroke-width: 3;
+  transition: fill 0.25s ease, stroke 0.25s ease;
+}
+
+.room-svg.state-negative .svg-room-box {
+  fill: var(--neg-room-fill);
+  stroke: var(--neg-border);
+}
+
+.room-svg.state-positive .svg-room-box {
+  fill: var(--pos-room-fill);
+  stroke: var(--pos-border);
+}
+
+.room-svg.state-neutral .svg-room-box {
+  fill: var(--neutral-room-fill);
+  stroke: var(--neutral-border);
+}
+
+.svg-room-title {
+  font-size: 16px;
+  font-weight: 700;
+  fill: var(--text-main);
+}
+
+.svg-room-meta {
+  font-size: 13px;
+  fill: var(--text-muted);
+}
+
+.svg-duct-title {
+  font-size: 14px;
+  font-weight: 700;
+  fill: var(--text-main);
+}
+
+.svg-duct-sub {
+  font-size: 12px;
+  fill: var(--text-muted);
+}
+
+.svg-badge-text {
+  font-size: 13px;
+  font-weight: 700;
+  fill: #ffffff;
+}
+
+.svg-hood-label {
+  font-size: 13px;
+  font-weight: 700;
+  fill: #1e293b;
+}
+
+.svg-sash-label {
+  font-size: 13px;
+  font-weight: 700;
+  fill: #0369a1;
+}
+
+.svg-balance-caption {
+  font-size: 12px;
+  font-weight: 700;
+  fill: #475569;
+}
+
+.svg-balance-line {
+  font-size: 13px;
+  font-weight: 700;
+  fill: #0f172a;
+}
+
+.svg-stopped-label {
+  font-size: 12px;
+  font-weight: 700;
+  fill: #64748b;
+}
+
+.diagram-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--border-color);
+  font-size: 0.82rem;
+  color: var(--text-muted);
+}
+
+.legend-title {
+  font-weight: 700;
+  color: var(--text-main);
+}
+
+/* スライダー操作カード */
+.sash-control-card {
+  background-color: #f8fafc;
+  border: 1.5px solid #bae6fd;
+  border-radius: var(--radius-md);
+  padding: 16px 18px;
+}
+
+.sash-control-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+
+.sash-label {
+  font-size: 1rem;
+  font-weight: 700;
+}
+
+.sash-value-wrap {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 2px;
+  color: var(--neg-primary);
+}
+
+.sash-value {
+  font-size: 1.65rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.sash-unit {
+  font-size: 1rem;
+  font-weight: 700;
+}
+
+#sash-opening-slider {
+  width: 100%;
+  height: 8px;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.sash-scale {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 6px;
+  font-size: 0.78rem;
+  color: var(--text-light);
+}
+
+.sash-help {
+  margin: 10px 0 0;
+  font-size: 0.83rem;
+  color: var(--text-muted);
+}
+
+/* 右側：部屋情報エリア */
+.pending-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  background-color: var(--warn-bg);
+  color: var(--warn-text);
+  border: 1px solid var(--warn-border);
+}
+
+.settings-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.error-box {
+  background-color: var(--error-bg);
+  border: 1.5px solid var(--error-border);
+  color: var(--error-text);
+  border-radius: var(--radius-md);
+  padding: 12px 14px;
+  font-size: 0.86rem;
+}
+
+.error-box strong {
+  display: block;
+  margin-bottom: 4px;
+}
+
+.error-box ul {
+  margin: 0;
+  padding-left: 18px;
+}
+
+.form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.form-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.form-field label,
+.field-label {
+  font-size: 0.86rem;
+  font-weight: 700;
+  color: var(--text-main);
+}
+
+.range-hint {
+  font-weight: 400;
+  font-size: 0.78rem;
+  color: var(--text-light);
+}
+
+.input-with-unit {
+  display: flex;
+  align-items: stretch;
+  border: 1.5px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  background-color: #ffffff;
+  overflow: hidden;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.input-with-unit:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px rgba(2, 132, 199, 0.15);
+}
+
+.input-with-unit.has-error {
+  border-color: var(--error-border);
+  background-color: #fffafa;
+}
+
+.input-with-unit input {
+  width: 100%;
+  min-width: 0;
+  border: none;
+  padding: 8px 10px;
+  font-size: 0.95rem;
+  font-family: inherit;
+  color: var(--text-main);
+  background: transparent;
+  outline: none;
+}
+
+.unit-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 10px;
+  background-color: var(--bg-subtle);
+  border-left: 1px solid var(--border-light);
+  font-size: 0.82rem;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+select {
+  width: 100%;
+  padding: 9px 10px;
+  border: 1.5px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  font-size: 0.95rem;
+  font-family: inherit;
+  color: var(--text-main);
+  background-color: #ffffff;
+  outline: none;
+}
+
+select:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px rgba(2, 132, 199, 0.15);
+}
+
+select.has-error {
+  border-color: var(--error-border);
+}
+
+.size-flow-preview {
+  padding: 7px 10px;
+  border-radius: var(--radius-sm);
+  background-color: var(--bg-subtle);
+  border: 1px solid var(--border-light);
+  font-size: 0.83rem;
+  color: var(--text-muted);
+}
+
+/* 陰陽圧トグル */
+.polarity-toggle {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 8px;
+}
+
+.toggle-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border: 1.5px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  background-color: #ffffff;
+  cursor: pointer;
+  font-size: 0.87rem;
+  font-weight: 400;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.toggle-option:has(input:checked) {
+  border-color: var(--accent);
+  background-color: #f0f9ff;
+  font-weight: 700;
+}
+
+.toggle-option input {
+  accent-color: var(--accent);
+  margin: 0;
+}
+
+/* 再設定ボタン */
+.form-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 2px;
+}
+
+.btn-primary {
+  width: 100%;
+  padding: 11px 16px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background-color: var(--accent);
+  color: #ffffff;
+  font-size: 0.98rem;
+  font-weight: 700;
+  font-family: inherit;
+  cursor: pointer;
+  transition: background-color 0.15s ease, transform 0.05s ease;
+}
+
+.btn-primary:hover {
+  background-color: var(--accent-hover);
+}
+
+.btn-primary:active {
+  transform: translateY(1px);
+}
+
+.apply-hint {
+  margin: 0;
+  font-size: 0.78rem;
+  color: var(--text-light);
+}
+
+/* 算出値・確定条件表示 */
+.results-section {
+  margin-top: 20px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border-light);
+}
+
+.results-section h3 {
+  margin: 0 0 10px;
+  font-size: 1rem;
+  font-weight: 700;
+}
+
+.confirmed-params-summary {
+  margin-bottom: 12px;
+}
+
+.summary-chip {
+  background-color: var(--bg-subtle);
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-sm);
+  padding: 8px 12px;
+}
+
+.summary-chip span {
+  display: block;
+  font-size: 0.76rem;
+  color: var(--text-light);
+  margin-bottom: 2px;
+}
+
+.summary-chip strong {
+  font-size: 0.86rem;
+  color: var(--text-main);
+}
+
+.metrics-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0;
+}
+
+.metric-item {
+  background-color: var(--bg-subtle);
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-sm);
+  padding: 8px 10px;
+}
+
+.metric-item-wide {
+  grid-column: 1 / -1;
+}
+
+.metric-item.is-warning {
+  background-color: var(--warn-bg);
+  border-color: var(--warn-border);
+}
+
+.metric-item dt {
+  font-size: 0.76rem;
+  color: var(--text-muted);
+  margin-bottom: 2px;
+}
+
+.metric-item dd {
+  margin: 0;
+  font-size: 0.98rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-main);
+}
+
+.calculation-notes {
+  margin-top: 10px;
+  padding: 9px 12px;
+  border-radius: var(--radius-sm);
+  background-color: #f8fafc;
+  border-left: 3px solid var(--border-color);
+  font-size: 0.8rem;
+  color: var(--text-muted);
+}
+
+.calculation-notes p {
+  margin: 0;
+}
+
+/* レスポンシブ調整 */
+@media (max-width: 980px) {
+  .main-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 560px) {
+  .app-shell {
+    padding: 12px 12px 28px;
+  }
+
+  .panel {
+    padding: 14px;
+  }
+
+  .form-grid,
+  .metrics-grid {
+    grid-template-columns: 1fr;
+  }
+}

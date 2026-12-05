@@ -1,0 +1,429 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>実験室 空調・換気・陰陽圧シミュレーター</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="app-shell">
+    <!-- ヘッダー -->
+    <header class="app-header">
+      <div class="header-title-group">
+        <h1>実験室 空調・換気・陰陽圧シミュレーター</h1>
+        <p class="header-subtitle">
+          ドラフトチャンバーの前面開度や部屋の条件を変えたときの、給気・排気バランスと室内圧力の変化を確認できます。
+        </p>
+      </div>
+    </header>
+
+    <!-- メイン2エリア構成 -->
+    <main class="main-grid">
+      <!-- エリア1：部屋とドラフトチャンバー前面開度 -->
+      <section class="panel panel-simulation" aria-labelledby="simulation-heading">
+        <div class="panel-header">
+          <h2 id="simulation-heading">部屋とドラフトチャンバー前面開度</h2>
+          <div id="pressure-status-badge" class="status-badge status-negative" aria-live="polite">
+            <span class="status-dot" aria-hidden="true"></span>
+            <span id="pressure-status-label">陰圧（-100 m³/h）</span>
+          </div>
+        </div>
+
+        <!-- 陰陽圧状態の説明と過剰圧力リスクの注意喚起 -->
+        <div class="alerts-stack">
+          <p id="pressure-description" class="pressure-description">
+            排気量が給気量より多く、室内は周囲より低い圧力（陰圧）に保たれています。
+          </p>
+
+          <div
+            id="excess-pressure-warning"
+            class="warning-banner"
+            role="alert"
+            hidden
+          >
+            <span class="warning-icon" aria-hidden="true">!</span>
+            <div class="warning-content">
+              <strong>過剰な圧力が掛かっている可能性があります</strong>
+              <p id="excess-pressure-detail">
+                部屋の体積に対して給排気の風量差（実オフセット）が大きいため、扉の開閉が重くなるなど過剰な圧力差が生じるおそれがあります。
+              </p>
+            </div>
+          </div>
+
+          <div
+            id="ventilation-over-notice"
+            class="info-banner"
+            role="status"
+            hidden
+          >
+            <span class="info-icon" aria-hidden="true">i</span>
+            <p id="ventilation-over-detail">
+              ドラフトチャンバー排気量が必要換気量を上回っているため、その他排気は 0 m³/h となり、実換気回数が増加しています。
+            </p>
+          </div>
+        </div>
+
+        <!-- 部屋の簡易図示（SVG） -->
+        <div class="diagram-card">
+          <div class="diagram-wrapper">
+            <svg
+              id="room-diagram"
+              viewBox="0 0 760 440"
+              class="room-svg state-negative"
+              role="img"
+              aria-label="実験室の給気バルブ、ドラフトチャンバー、その他排気バルブの風量図"
+            >
+              <defs>
+                <!-- 青（給気）矢印先端 -->
+                <marker id="arrow-supply" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                  <path d="M 0 1 L 10 5 L 0 9 z" fill="#0284c7" />
+                </marker>
+                <!-- 緑/ティール（排気）矢印先端 -->
+                <marker id="arrow-exhaust" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                  <path d="M 0 1 L 10 5 L 0 9 z" fill="#0f766e" />
+                </marker>
+                <!-- 室内の風向補助矢印 -->
+                <marker id="arrow-draft-in" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse">
+                  <path d="M 0 1 L 10 5 L 0 9 z" fill="#0d9488" />
+                </marker>
+              </defs>
+
+              <!-- 屋外・天井裏エリア背景 -->
+              <rect x="0" y="0" width="760" height="440" rx="14" fill="#f8fafc" />
+              <text x="20" y="28" class="svg-zone-label">屋外・ダクト側</text>
+
+              <!-- 実験室（室内空間） -->
+              <rect id="svg-room-box" x="48" y="135" width="664" height="275" rx="12" class="svg-room-box" />
+              <text x="68" y="364" class="svg-room-title">実験室（室内空間）</text>
+              <text id="svg-room-meta" x="68" y="388" class="svg-room-meta">体積 60 m³ ／ 実換気回数 6.0 回/h</text>
+
+              <!-- ========== 1. 給気バルブ（左上ダクト：室内へ給気） ========== -->
+              <g id="duct-supply">
+                <!-- ダクト管 -->
+                <rect x="135" y="42" width="54" height="96" fill="#e0f2fe" stroke="#7dd3fc" stroke-width="2" />
+                <!-- 電動バルブ記号 -->
+                <g transform="translate(162, 84)">
+                  <circle cx="0" cy="0" r="18" fill="#ffffff" stroke="#0284c7" stroke-width="2.5" />
+                  <line x1="-11" y1="-8" x2="11" y2="8" stroke="#0284c7" stroke-width="2.5" stroke-linecap="round" />
+                  <rect x="-10" y="-27" width="20" height="8" rx="2" fill="#0284c7" />
+                </g>
+                <text x="72" y="82" class="svg-duct-title" text-anchor="middle">給気</text>
+                <text x="72" y="98" class="svg-duct-sub" text-anchor="middle">バルブ</text>
+
+                <!-- 給気流量数値バッジ -->
+                <g transform="translate(162, 26)">
+                  <rect x="-56" y="-14" width="112" height="26" rx="13" fill="#0284c7" />
+                  <text id="svg-supply-badge" x="0" y="4" class="svg-badge-text" text-anchor="middle">260 m³/h</text>
+                </g>
+
+                <!-- 給気矢印グループ（1〜3本をJSで切替） -->
+                <g id="arrows-supply"></g>
+              </g>
+
+              <!-- ========== 2. ドラフトチャンバー（中央〜左下の排気設備） ========== -->
+              <g id="duct-draft">
+                <!-- 排気ダクト管 -->
+                <rect x="353" y="42" width="54" height="176" fill="#ccfbf1" stroke="#5eead4" stroke-width="2" />
+                <!-- 排気バルブ/ダンパー表示 -->
+                <g transform="translate(380, 90)">
+                  <circle cx="0" cy="0" r="16" fill="#ffffff" stroke="#0f766e" stroke-width="2.5" />
+                  <line x1="-10" y1="7" x2="10" y2="-7" stroke="#0f766e" stroke-width="2.5" stroke-linecap="round" />
+                </g>
+
+                <!-- ドラフトチャンバー排気流量数値バッジ -->
+                <g transform="translate(380, 26)">
+                  <rect x="-62" y="-14" width="124" height="26" rx="13" fill="#0f766e" />
+                  <text id="svg-draft-badge" x="0" y="4" class="svg-badge-text" text-anchor="middle">350 m³/h</text>
+                </g>
+
+                <!-- ドラフトチャンバー本体（室内） -->
+                <g transform="translate(290, 214)">
+                  <!-- 外枠 -->
+                  <rect x="0" y="0" width="180" height="176" rx="6" fill="#ffffff" stroke="#334155" stroke-width="2.5" />
+                  <!-- 作業庫内 -->
+                  <rect x="14" y="14" width="152" height="106" rx="3" fill="#f1f5f9" stroke="#94a3b8" stroke-width="1.5" />
+                  <!-- 下部キャビネット -->
+                  <rect x="10" y="128" width="160" height="44" rx="3" fill="#e2e8f0" stroke="#94a3b8" stroke-width="1.5" />
+                  <text x="90" y="147" class="svg-hood-label" text-anchor="middle">ドラフトチャンバー</text>
+                  <text id="svg-sash-label" x="90" y="165" class="svg-sash-label" text-anchor="middle">前面開度: 25%</text>
+
+                  <!-- 前面サッシ（開度に応じて高さが変化） -->
+                  <rect
+                    id="svg-sash-glass"
+                    x="14"
+                    y="14"
+                    width="152"
+                    height="79.5"
+                    fill="rgba(56, 189, 248, 0.25)"
+                    stroke="#0284c7"
+                    stroke-width="2"
+                  />
+                  <!-- サッシ下端の取っ手バー -->
+                  <line
+                    id="svg-sash-bar"
+                    x1="14"
+                    y1="93.5"
+                    x2="166"
+                    y2="93.5"
+                    stroke="#0369a1"
+                    stroke-width="4"
+                    stroke-linecap="round"
+                  />
+                  <!-- 開口部の流入矢印 -->
+                  <path d="M -8 106 L 26 106" stroke="#0d9488" stroke-width="2" stroke-dasharray="3 3" marker-end="url(#arrow-draft-in)" />
+                </g>
+
+                <!-- ドラフト排気矢印グループ（1〜3本） -->
+                <g id="arrows-draft"></g>
+              </g>
+
+              <!-- ========== 3. その他排気バルブ（右上ダクト：室内から排気） ========== -->
+              <g id="duct-other">
+                <!-- ダクト管 -->
+                <rect x="571" y="42" width="54" height="96" fill="#ccfbf1" stroke="#5eead4" stroke-width="2" />
+                <!-- 電動バルブ記号 -->
+                <g transform="translate(598, 84)">
+                  <circle cx="0" cy="0" r="18" fill="#ffffff" stroke="#0f766e" stroke-width="2.5" />
+                  <line x1="-11" y1="8" x2="11" y2="-8" stroke="#0f766e" stroke-width="2.5" stroke-linecap="round" />
+                  <rect x="-10" y="-27" width="20" height="8" rx="2" fill="#0f766e" />
+                </g>
+                <text x="674" y="82" class="svg-duct-title" text-anchor="middle">その他</text>
+                <text x="674" y="98" class="svg-duct-sub" text-anchor="middle">排気バルブ</text>
+
+                <!-- その他排気流量数値バッジ -->
+                <g transform="translate(598, 26)">
+                  <rect x="-56" y="-14" width="112" height="26" rx="13" fill="#0f766e" />
+                  <text id="svg-other-badge" x="0" y="4" class="svg-badge-text" text-anchor="middle">10 m³/h</text>
+                </g>
+
+                <!-- その他排気矢印グループ（1〜3本、0時は停止表示） -->
+                <g id="arrows-other"></g>
+              </g>
+
+              <!-- ========== 室内中央の圧力バランス補足表示 ========== -->
+              <g transform="translate(598, 285)">
+                <rect x="-84" y="-44" width="168" height="88" rx="10" fill="#ffffff" fill-opacity="0.9" stroke="#cbd5e1" stroke-width="1.5" />
+                <text x="0" y="-20" class="svg-balance-caption" text-anchor="middle">室内の空気収支</text>
+                <text id="svg-balance-supply" x="0" y="2" class="svg-balance-line" text-anchor="middle">給気：260 m³/h</text>
+                <text id="svg-balance-exhaust" x="0" y="22" class="svg-balance-line" text-anchor="middle">総排気：360 m³/h</text>
+              </g>
+            </svg>
+          </div>
+
+          <!-- 矢印本数の凡例 -->
+          <div class="diagram-legend" aria-label="図の見方">
+            <span class="legend-title">矢印の本数（風量の目安）：</span>
+            <span class="legend-item">0 m³/h ＝ 停止（破線）</span>
+            <span class="legend-item">1本 ＝ 1〜499 m³/h</span>
+            <span class="legend-item">2本 ＝ 500〜999 m³/h</span>
+            <span class="legend-item">3本 ＝ 1,000 m³/h〜</span>
+          </div>
+        </div>
+
+        <!-- ドラフトチャンバー前面開度スライダー -->
+        <div class="sash-control-card">
+          <div class="sash-control-header">
+            <label for="sash-opening-slider" class="sash-label">
+              ドラフトチャンバー前面開度
+            </label>
+            <div class="sash-value-wrap">
+              <span id="sash-opening-value" class="sash-value">25</span>
+              <span class="sash-unit">%</span>
+            </div>
+          </div>
+
+          <input
+            id="sash-opening-slider"
+            type="range"
+            min="0"
+            max="100"
+            step="1"
+            value="25"
+            aria-describedby="sash-help-text"
+          >
+
+          <div class="sash-scale" aria-hidden="true">
+            <span>0%（全閉）</span>
+            <span>25%</span>
+            <span>50%</span>
+            <span>75%</span>
+            <span>100%（全開）</span>
+          </div>
+
+          <p id="sash-help-text" class="sash-help">
+            スライダーを動かすと、右側の「確定済みの部屋情報」をもとに即座に風量と陰陽圧を再計算します。
+          </p>
+        </div>
+      </section>
+
+      <!-- エリア2：部屋情報 -->
+      <section class="panel panel-room-info" aria-labelledby="room-info-heading">
+        <div class="panel-header">
+          <h2 id="room-info-heading">部屋情報</h2>
+          <span id="pending-changes-badge" class="pending-badge" hidden>
+            未確定の変更あり
+          </span>
+        </div>
+
+        <!-- 入力フォーム -->
+        <form id="room-settings-form" class="settings-form" novalidate>
+          <!-- エラーメッセージ領域 -->
+          <div id="form-error-box" class="error-box" role="alert" hidden>
+            <strong>入力内容を確認してください</strong>
+            <ul id="form-error-list"></ul>
+          </div>
+
+          <div class="form-grid">
+            <!-- 床面積 -->
+            <div class="form-field">
+              <label for="input-area">
+                床面積
+                <span class="range-hint">（1〜100 m²）</span>
+              </label>
+              <div class="input-with-unit">
+                <input id="input-area" name="area" type="number" min="1" max="100" step="any" value="20" required>
+                <span class="unit-tag">m²</span>
+              </div>
+            </div>
+
+            <!-- 天井高 -->
+            <div class="form-field">
+              <label for="input-height">
+                天井高
+                <span class="range-hint">（2〜10 m）</span>
+              </label>
+              <div class="input-with-unit">
+                <input id="input-height" name="height" type="number" min="2" max="10" step="any" value="3" required>
+                <span class="unit-tag">m</span>
+              </div>
+            </div>
+
+            <!-- 設定換気回数 -->
+            <div class="form-field">
+              <label for="input-ach">
+                設定換気回数
+                <span class="range-hint">（1〜30 回/h）</span>
+              </label>
+              <div class="input-with-unit">
+                <input id="input-ach" name="ach" type="number" min="1" max="30" step="any" value="6" required>
+                <span class="unit-tag">回/h</span>
+              </div>
+            </div>
+
+            <!-- 陰陽圧オフセット -->
+            <div class="form-field">
+              <label for="input-offset">
+                陰陽圧オフセット
+                <span class="range-hint">（0〜2000 m³/h）</span>
+              </label>
+              <div class="input-with-unit">
+                <input id="input-offset" name="offset" type="number" min="0" max="2000" step="any" value="100" required>
+                <span class="unit-tag">m³/h</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- 陰陽圧の向き（トグル切替） -->
+          <div class="form-field">
+            <span class="field-label" id="polarity-label">陰陽圧の向き</span>
+            <div class="polarity-toggle" role="radiogroup" aria-labelledby="polarity-label">
+              <label class="toggle-option">
+                <input type="radio" name="polarity" value="negative" checked>
+                <span>陰圧（室内の空気を外に出しにくくする）</span>
+              </label>
+              <label class="toggle-option">
+                <input type="radio" name="polarity" value="positive">
+                <span>陽圧（外の空気を室内に入れにくくする）</span>
+              </label>
+            </div>
+          </div>
+
+          <!-- ドラフトチャンバーサイズ（プルダウン選択） -->
+          <div class="form-field">
+            <label for="input-hood-size">ドラフトチャンバーサイズ</label>
+            <select id="input-hood-size" name="hoodSize">
+              <option value="small" selected>小</option>
+              <option value="medium">中</option>
+              <option value="large">大</option>
+            </select>
+            <div id="selected-size-flow-range" class="size-flow-preview">
+              選択中サイズの風量範囲：最小 <strong>200 m³/h</strong> 〜 最大 <strong>800 m³/h</strong>
+            </div>
+          </div>
+
+          <!-- 再設定ボタン -->
+          <div class="form-actions">
+            <button type="submit" id="apply-room-settings-btn" class="btn-primary">
+              部屋情報の再設定
+            </button>
+            <p class="apply-hint">
+              入力値はこのボタンを押したときに検証・確定され、シミュレーションに反映されます。
+            </p>
+          </div>
+        </form>
+
+        <!-- 確定済みの現在パラメータ・算出値一覧 -->
+        <div class="results-section">
+          <h3>現在の確定条件と算出値</h3>
+
+          <div class="confirmed-params-summary" aria-label="確定済みの入力条件">
+            <div class="summary-chip">
+              <span>確定中の部屋条件</span>
+              <strong id="confirmed-summary-text">
+                20 m² × 3 m ／ 設定換気回数 6 回/h ／ 陰圧（オフセット 100 m³/h）／ サイズ小
+              </strong>
+            </div>
+          </div>
+
+          <dl class="metrics-grid">
+            <div class="metric-item">
+              <dt>部屋体積</dt>
+              <dd id="metric-volume">60 m³</dd>
+            </div>
+            <div class="metric-item">
+              <dt>必要換気量（基準総排気量）</dt>
+              <dd id="metric-req-exhaust">360 m³/h</dd>
+            </div>
+            <div class="metric-item">
+              <dt>ドラフトチャンバー排気量</dt>
+              <dd id="metric-draft-exhaust">350 m³/h</dd>
+            </div>
+            <div class="metric-item">
+              <dt>その他排気量</dt>
+              <dd id="metric-other-exhaust">10 m³/h</dd>
+            </div>
+            <div class="metric-item">
+              <dt>実総排気量</dt>
+              <dd id="metric-total-exhaust">360 m³/h</dd>
+            </div>
+            <div class="metric-item">
+              <dt>給気量</dt>
+              <dd id="metric-supply">260 m³/h</dd>
+            </div>
+            <div class="metric-item">
+              <dt>実換気回数</dt>
+              <dd id="metric-actual-ach">6.0 回/h</dd>
+            </div>
+            <div class="metric-item">
+              <dt>実オフセット（給気 − 総排気）</dt>
+              <dd id="metric-actual-offset">-100 m³/h</dd>
+            </div>
+            <div class="metric-item metric-item-wide">
+              <dt>圧力負荷指標（実オフセット ÷ 部屋体積）</dt>
+              <dd id="metric-pressure-ratio">-1.67 (m³/h)/m³（正常範囲）</dd>
+            </div>
+          </dl>
+
+          <!-- 計算の内訳メモ -->
+          <div id="calculation-notes" class="calculation-notes">
+            <p id="note-supply-formula">給気量 ＝ max(0, 実総排気量 360 − オフセット 100) ＝ 260 m³/h</p>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
