@@ -6,7 +6,7 @@
   "use strict";
 
   /* ========================================================================
-   * 定数定義（しきい値・サイズ別風量・入力範囲）
+   * 定数定義（しきい値・サイズ別風量・入力範囲・更新周期）
    * ======================================================================== */
 
   /**
@@ -17,6 +17,9 @@
    * ※運用基準に合わせてこの定数を変更するだけで判定基準を調整できます。
    */
   const EXCESS_PRESSURE_RATIO_THRESHOLD = 10;
+
+  /** 過渡状態における風量・警告の更新周期（ミリ秒: 0.1秒） */
+  const TRANSITION_TICK_MS = 100;
 
   /** 状態判定で浮動小数点の微小誤差を無視するための許容値 */
   const EPSILON = 1e-6;
@@ -34,6 +37,8 @@
     height: { label: "天井高", min: 2, max: 10, unit: "m" },
     ach: { label: "設定換気回数", min: 1, max: 30, unit: "回/h" },
     offset: { label: "陰陽圧オフセット", min: 0, max: 2000, unit: "m³/h" },
+    delayDraft: { label: "開度→ドラフト遅れ", min: 0, max: 10, unit: "秒" },
+    delayFollow: { label: "ドラフト→給気・排気遅れ", min: 0, max: 10, unit: "秒" },
     sashOpening: { label: "ドラフトチャンバー前面開度", min: 0, max: 100, unit: "%" },
   };
 
@@ -51,24 +56,26 @@
     polarity: "negative",
     offset: 100,
     hoodSize: "small",
+    delayDraft: 1,
+    delayFollow: 2,
   };
 
   const INITIAL_SASH_OPENING = 25;
 
   /* ========================================================================
-   * アプリケーション内部状態
-   * ※ confirmedRoomParams は「部屋情報の再設定」ボタン押下かつ検証成功時のみ更新
-   * ======================================================================== */
-  let confirmedRoomParams = { ...INITIAL_ROOM_PARAMS };
-  let sashOpeningPercent = INITIAL_SASH_OPENING;
-
-  /* ========================================================================
    * DOM参照の取得
    * ======================================================================== */
   const dom = {
-    // エリア1：図示・状態・スライダー
+    // エリア1：追従状態・図示・状態・スライダー
     pressureStatusBadge: document.getElementById("pressure-status-badge"),
     pressureStatusLabel: document.getElementById("pressure-status-label"),
+    transitionStatusBar: document.getElementById("transition-status-bar"),
+    step1Pill: document.getElementById("step1-pill"),
+    step1Badge: document.getElementById("step1-badge"),
+    step2Pill: document.getElementById("step2-pill"),
+    step2Badge: document.getElementById("step2-badge"),
+    transitionMessage: document.getElementById("transition-message"),
+
     pressureDescription: document.getElementById("pressure-description"),
     excessPressureWarning: document.getElementById("excess-pressure-warning"),
     excessPressureDetail: document.getElementById("excess-pressure-detail"),
@@ -77,6 +84,13 @@
 
     roomDiagram: document.getElementById("room-diagram"),
     svgRoomMeta: document.getElementById("svg-room-meta"),
+    ductSupply: document.getElementById("duct-supply"),
+    ductDraft: document.getElementById("duct-draft"),
+    ductOther: document.getElementById("duct-other"),
+    svgSupplyWaitLabel: document.getElementById("svg-supply-wait-label"),
+    svgDraftWaitLabel: document.getElementById("svg-draft-wait-label"),
+    svgOtherWaitLabel: document.getElementById("svg-other-wait-label"),
+
     svgSupplyBadge: document.getElementById("svg-supply-badge"),
     svgDraftBadge: document.getElementById("svg-draft-badge"),
     svgOtherBadge: document.getElementById("svg-other-badge"),
@@ -102,6 +116,8 @@
     inputHeight: document.getElementById("input-height"),
     inputAch: document.getElementById("input-ach"),
     inputOffset: document.getElementById("input-offset"),
+    inputDelayDraft: document.getElementById("input-delay-draft"),
+    inputDelayFollow: document.getElementById("input-delay-follow"),
     inputHoodSize: document.getElementById("input-hood-size"),
     polarityInputs: Array.from(document.querySelectorAll('input[name="polarity"]')),
     selectedSizeFlowRange: document.getElementById("selected-size-flow-range"),
@@ -152,17 +168,31 @@
     return rounded > 0 ? `+${text}` : `-${text}`;
   }
 
+  /**
+   * 2つの風量セットが実質的に一致しているか判定する
+   * @param {object} a
+   * @param {object} b
+   * @returns {boolean}
+   */
+  function areFlowsEqual(a, b) {
+    return (
+      Math.abs(a.draftExhaust - b.draftExhaust) <= EPSILON &&
+      Math.abs(a.otherExhaust - b.otherExhaust) <= EPSILON &&
+      Math.abs(a.supplyFlow - b.supplyFlow) <= EPSILON
+    );
+  }
+
   /* ========================================================================
-   * 計算ロジック（確定済みの内部パラメータのみを使用）
+   * 計算ロジック（目標風量・現在風量に基づく指標算出）
    * ======================================================================== */
 
   /**
-   * 確定済み部屋パラメータと前面開度からすべての風量・圧力指標を算出する
+   * 確定済み部屋パラメータと目標前面開度から定常時の目標風量を算出する
    * @param {object} roomParams
    * @param {number} openingPercent
-   * @returns {object}
+   * @returns {{ draftExhaust: number, otherExhaust: number, supplyFlow: number }}
    */
-  function calculateSimulation(roomParams, openingPercent) {
+  function calculateTargetFlows(roomParams, openingPercent) {
     const volume = roomParams.area * roomParams.height;
     const hoodSpec = HOOD_SIZE_CONFIG[roomParams.hoodSize];
     const openingRatio = openingPercent / 100;
@@ -177,12 +207,8 @@
     // その他排気量（0未満にならないよう下限固定）
     const otherExhaust = Math.max(0, requiredExhaust - draftExhaust);
 
-    // 実総排気量（ドラフト排気＋その他排気）
+    // 定常時の実総排気量
     const totalExhaust = draftExhaust + otherExhaust;
-    const isDraftExceedingRequired = draftExhaust > requiredExhaust + EPSILON;
-
-    // 実換気回数（回/h）
-    const actualAch = totalExhaust / volume;
 
     // 目標給気量（陰圧／陽圧の向きに応じて算出、下限0固定）
     const rawSupply =
@@ -190,9 +216,41 @@
         ? totalExhaust - roomParams.offset
         : totalExhaust + roomParams.offset;
     const supplyFlow = Math.max(0, rawSupply);
+
+    return {
+      draftExhaust,
+      otherExhaust,
+      supplyFlow,
+    };
+  }
+
+  /**
+   * 現時点の実際の各風量と確定済み部屋パラメータから、すべての圧力・換気指標を算出する
+   * （定常状態・過渡状態のどちらでも同一式でリアルタイムに評価）
+   * @param {object} roomParams
+   * @param {{ draftExhaust: number, otherExhaust: number, supplyFlow: number }} flows
+   * @returns {object}
+   */
+  function calculateCurrentMetrics(roomParams, flows) {
+    const volume = roomParams.area * roomParams.height;
+    const hoodSpec = HOOD_SIZE_CONFIG[roomParams.hoodSize];
+    const requiredExhaust = volume * roomParams.ach;
+
+    const draftExhaust = flows.draftExhaust;
+    const otherExhaust = flows.otherExhaust;
+    const totalExhaust = draftExhaust + otherExhaust;
+    const isDraftExceedingRequired = draftExhaust > requiredExhaust + EPSILON;
+
+    const actualAch = totalExhaust / volume;
+    const supplyFlow = flows.supplyFlow;
+
+    const rawSupply =
+      roomParams.polarity === "negative"
+        ? totalExhaust - roomParams.offset
+        : totalExhaust + roomParams.offset;
     const isSupplyClipped = rawSupply < -EPSILON;
 
-    // 実際のオフセット（給気量 - 総排気量：陽圧が正、陰圧が負）
+    // 実際のオフセット（給気量 - 実総排気量：陽圧が正、陰圧が負）
     const actualOffset = supplyFlow - totalExhaust;
 
     // 圧力状態の分類
@@ -211,14 +269,12 @@
     return {
       volume,
       hoodSpec,
-      openingPercent,
-      draftExhaust,
       requiredExhaust,
+      draftExhaust,
       otherExhaust,
       totalExhaust,
       isDraftExceedingRequired,
       actualAch,
-      rawSupply,
       supplyFlow,
       isSupplyClipped,
       actualOffset,
@@ -227,6 +283,122 @@
       absPressureRatio,
       isExcessPressure,
     };
+  }
+
+  /* ========================================================================
+   * アプリケーション内部状態と段階追従制御
+   * ※ confirmedRoomParams は「部屋情報の再設定」ボタン押下かつ検証成功時のみ更新
+   * ======================================================================== */
+  let confirmedRoomParams = { ...INITIAL_ROOM_PARAMS };
+  let targetSashOpeningPercent = INITIAL_SASH_OPENING;
+
+  let currentFlows = calculateTargetFlows(confirmedRoomParams, targetSashOpeningPercent);
+
+  const transitionState = {
+    phase: "idle", // "idle" | "waiting_draft" | "waiting_follow"
+    stepStartMs: 0,
+    targetFlows: { ...currentFlows },
+    timerId: null,
+  };
+
+  /**
+   * 0.1秒周期の追従タイマーを停止する
+   */
+  function stopTransitionTimer() {
+    if (transitionState.timerId !== null) {
+      clearInterval(transitionState.timerId);
+      transitionState.timerId = null;
+    }
+  }
+
+  /**
+   * 0.1秒周期の追従タイマーが未起動なら開始する
+   */
+  function ensureTransitionTimerRunning() {
+    if (transitionState.timerId === null) {
+      transitionState.timerId = setInterval(tickTransition, TRANSITION_TICK_MS);
+    }
+  }
+
+  /**
+   * 0.1秒ごとに経過時間を確認し、第1段階・第2段階の段階ジャンプと再描画を行う
+   */
+  function tickTransition() {
+    if (transitionState.phase === "idle") {
+      stopTransitionTimer();
+      return;
+    }
+
+    const nowMs = Date.now();
+
+    if (transitionState.phase === "waiting_draft") {
+      const elapsedSec = (nowMs - transitionState.stepStartMs) / 1000;
+      if (elapsedSec + EPSILON >= confirmedRoomParams.delayDraft) {
+        // 第1段階完了：ドラフトチャンバー風量を目標値へ更新
+        currentFlows.draftExhaust = transitionState.targetFlows.draftExhaust;
+
+        if (confirmedRoomParams.delayFollow > EPSILON) {
+          transitionState.phase = "waiting_follow";
+          transitionState.stepStartMs =
+            transitionState.stepStartMs + confirmedRoomParams.delayDraft * 1000;
+        } else {
+          currentFlows.otherExhaust = transitionState.targetFlows.otherExhaust;
+          currentFlows.supplyFlow = transitionState.targetFlows.supplyFlow;
+          transitionState.phase = "idle";
+          stopTransitionTimer();
+        }
+      }
+    }
+
+    if (transitionState.phase === "waiting_follow") {
+      const followElapsedSec = (nowMs - transitionState.stepStartMs) / 1000;
+      if (followElapsedSec + EPSILON >= confirmedRoomParams.delayFollow) {
+        // 第2段階完了：給気・その他排気風量を目標値へ更新
+        currentFlows.otherExhaust = transitionState.targetFlows.otherExhaust;
+        currentFlows.supplyFlow = transitionState.targetFlows.supplyFlow;
+        transitionState.phase = "idle";
+        stopTransitionTimer();
+      }
+    }
+
+    updateSimulationAndRender();
+  }
+
+  /**
+   * 最新の目標開度に対して段階追従を開始（連続操作時は最新目標値へ上書き）
+   */
+  function startOrOverwriteTransition() {
+    const nextTarget = calculateTargetFlows(confirmedRoomParams, targetSashOpeningPercent);
+    transitionState.targetFlows = nextTarget;
+
+    if (areFlowsEqual(currentFlows, nextTarget)) {
+      transitionState.phase = "idle";
+      stopTransitionTimer();
+      updateSimulationAndRender();
+      return;
+    }
+
+    if (confirmedRoomParams.delayDraft > EPSILON) {
+      transitionState.phase = "waiting_draft";
+      transitionState.stepStartMs = Date.now();
+      ensureTransitionTimerRunning();
+    } else {
+      // 第1段階の遅れが0秒の場合はドラフト風量のみ即座に更新
+      currentFlows.draftExhaust = nextTarget.draftExhaust;
+
+      if (confirmedRoomParams.delayFollow > EPSILON) {
+        transitionState.phase = "waiting_follow";
+        transitionState.stepStartMs = Date.now();
+        ensureTransitionTimerRunning();
+      } else {
+        currentFlows.otherExhaust = nextTarget.otherExhaust;
+        currentFlows.supplyFlow = nextTarget.supplyFlow;
+        transitionState.phase = "idle";
+        stopTransitionTimer();
+      }
+    }
+
+    updateSimulationAndRender();
   }
 
   /* ========================================================================
@@ -246,6 +418,8 @@
       { key: "height", inputEl: dom.inputHeight },
       { key: "ach", inputEl: dom.inputAch },
       { key: "offset", inputEl: dom.inputOffset },
+      { key: "delayDraft", inputEl: dom.inputDelayDraft },
+      { key: "delayFollow", inputEl: dom.inputDelayFollow },
     ];
 
     for (const field of numericFields) {
@@ -317,10 +491,11 @@
       height: dom.inputHeight.closest(".input-with-unit"),
       ach: dom.inputAch.closest(".input-with-unit"),
       offset: dom.inputOffset.closest(".input-with-unit"),
+      delayDraft: dom.inputDelayDraft.closest(".input-with-unit"),
+      delayFollow: dom.inputDelayFollow.closest(".input-with-unit"),
       hoodSize: dom.inputHoodSize,
     };
 
-    // 既存エラー表示をリセット
     Object.values(fieldWrapMap).forEach((el) => {
       if (el) el.classList.remove("has-error");
     });
@@ -358,6 +533,10 @@
       dom.inputAch.value.trim() === "" ||
       Number(dom.inputOffset.value.trim()) !== confirmedRoomParams.offset ||
       dom.inputOffset.value.trim() === "" ||
+      Number(dom.inputDelayDraft.value.trim()) !== confirmedRoomParams.delayDraft ||
+      dom.inputDelayDraft.value.trim() === "" ||
+      Number(dom.inputDelayFollow.value.trim()) !== confirmedRoomParams.delayFollow ||
+      dom.inputDelayFollow.value.trim() === "" ||
       selectedPolarity !== confirmedRoomParams.polarity ||
       dom.inputHoodSize.value !== confirmedRoomParams.hoodSize;
 
@@ -406,7 +585,6 @@
     const ns = "http://www.w3.org/2000/svg";
 
     if (count === 0) {
-      // 0 m³/h時は停止の破線と文字を表示
       const line = document.createElementNS(ns, "line");
       line.setAttribute("x1", String(centerX));
       line.setAttribute("y1", String(startY));
@@ -427,7 +605,6 @@
       return;
     }
 
-    // 1〜3本の水平オフセット配置
     const offsetsByCount = {
       1: [0],
       2: [-9, 9],
@@ -450,13 +627,13 @@
   }
 
   /**
-   * ドラフトチャンバー前面サッシの見た目を前面開度（0〜100%）に連動させる
+   * ドラフトチャンバー前面サッシの見た目を最新の前面開度（0〜100%）に連動させる
    * @param {number} openingPercent
    */
   function updateSashGraphic(openingPercent) {
     const topY = 14;
-    const closedHeight = 106; // 0%（全閉）時のサッシ高さ
-    const minVisibleHeight = 16; // 100%（全開）時に上部に残るサッシ高さ
+    const closedHeight = 106;
+    const minVisibleHeight = 16;
     const currentHeight =
       closedHeight - (closedHeight - minVisibleHeight) * (openingPercent / 100);
     const barY = topY + currentHeight;
@@ -467,18 +644,85 @@
     dom.svgSashLabel.textContent = `前面開度: ${openingPercent}%`;
   }
 
+  /**
+   * 追従状態（2段階表示および待機箇所の色変え）を描画する
+   */
+  function renderTransitionState() {
+    const phase = transitionState.phase;
+    const nowMs = Date.now();
+
+    dom.transitionStatusBar.classList.remove("is-idle", "is-active");
+    dom.step1Pill.classList.remove("is-waiting", "is-pending", "is-done");
+    dom.step2Pill.classList.remove("is-waiting", "is-pending", "is-done");
+
+    if (phase === "waiting_draft") {
+      const remainSec = Math.max(
+        0,
+        confirmedRoomParams.delayDraft - (nowMs - transitionState.stepStartMs) / 1000
+      );
+      dom.transitionStatusBar.classList.add("is-active");
+      dom.step1Pill.classList.add("is-waiting");
+      dom.step1Badge.textContent = "風量変化待ち中";
+      dom.step2Pill.classList.add("is-pending");
+      dom.step2Badge.textContent = "通信待ち中";
+      dom.transitionMessage.textContent =
+        `第1段階：開度変更に対し、ドラフトチャンバーが風量変化待ち中です（通信待ち中… 残り ${remainSec.toFixed(1)} 秒）`;
+
+      dom.ductDraft.classList.add("is-waiting");
+      dom.ductSupply.classList.remove("is-waiting");
+      dom.ductOther.classList.remove("is-waiting");
+      dom.svgDraftWaitLabel.hidden = false;
+      dom.svgSupplyWaitLabel.hidden = true;
+      dom.svgOtherWaitLabel.hidden = true;
+    } else if (phase === "waiting_follow") {
+      const remainSec = Math.max(
+        0,
+        confirmedRoomParams.delayFollow - (nowMs - transitionState.stepStartMs) / 1000
+      );
+      dom.transitionStatusBar.classList.add("is-active");
+      dom.step1Pill.classList.add("is-done");
+      dom.step1Badge.textContent = "変化完了";
+      dom.step2Pill.classList.add("is-waiting");
+      dom.step2Badge.textContent = "風量変化待ち中";
+      dom.transitionMessage.textContent =
+        `第2段階：ドラフト風量変化を受け、給気・その他排気バルブが風量変化待ち中です（通信待ち中… 残り ${remainSec.toFixed(1)} 秒）`;
+
+      dom.ductDraft.classList.remove("is-waiting");
+      dom.ductSupply.classList.add("is-waiting");
+      dom.ductOther.classList.add("is-waiting");
+      dom.svgDraftWaitLabel.hidden = true;
+      dom.svgSupplyWaitLabel.hidden = false;
+      dom.svgOtherWaitLabel.hidden = false;
+    } else {
+      dom.transitionStatusBar.classList.add("is-idle");
+      dom.step1Pill.classList.add("is-done");
+      dom.step1Badge.textContent = "安定";
+      dom.step2Pill.classList.add("is-done");
+      dom.step2Badge.textContent = "安定";
+      dom.transitionMessage.textContent = "定常状態：すべての風量が安定しています。";
+
+      dom.ductDraft.classList.remove("is-waiting");
+      dom.ductSupply.classList.remove("is-waiting");
+      dom.ductOther.classList.remove("is-waiting");
+      dom.svgDraftWaitLabel.hidden = true;
+      dom.svgSupplyWaitLabel.hidden = true;
+      dom.svgOtherWaitLabel.hidden = true;
+    }
+  }
+
   /* ========================================================================
    * 画面全体の再描画
    * ======================================================================== */
 
   /**
-   * 確定済みパラメータと現在の前面開度をもとに計算し、画面全体を更新する
+   * 現在の実風量と確定済みパラメータをもとに指標を算出し、画面全体を更新する
    */
   function updateSimulationAndRender() {
-    const result = calculateSimulation(confirmedRoomParams, sashOpeningPercent);
+    const result = calculateCurrentMetrics(confirmedRoomParams, currentFlows);
 
-    // 1. スライダー数値表示
-    dom.sashValue.textContent = String(sashOpeningPercent);
+    // 1. スライダー数値・追従ステップ表示
+    dom.sashValue.textContent = String(targetSashOpeningPercent);
+    renderTransitionState();
 
     // 2. 陰陽圧状態の色分けと説明文
     dom.pressureStatusBadge.classList.remove("status-negative", "status-positive", "status-neutral");
@@ -506,7 +750,7 @@
         "給気量と総排気量が等しく、室内外の風量差がない状態です。";
     }
 
-    // 3. 過剰圧力リスク注意喚起（黄色表示）
+    // 3. 過剰圧力リスク注意喚起（黄色表示・過渡状態含む）
     if (result.isExcessPressure) {
       dom.excessPressureWarning.hidden = false;
       dom.excessPressureDetail.textContent =
@@ -521,12 +765,12 @@
     if (result.isDraftExceedingRequired) {
       dom.ventilationOverNotice.hidden = false;
       dom.ventilationOverDetail.textContent =
-        `ドラフトチャンバー排気量（${formatCompactNumber(result.draftExhaust)} m³/h）が必要換気量（${formatCompactNumber(result.requiredExhaust)} m³/h）を上回っているため、その他排気は 0 m³/h となり、実換気回数が ${result.actualAch.toFixed(1)} 回/h に増加しています。`;
+        `ドラフトチャンバー排気量（${formatCompactNumber(result.draftExhaust)} m³/h）が必要換気量（${formatCompactNumber(result.requiredExhaust)} m³/h）を上回っているため、実換気回数が ${result.actualAch.toFixed(1)} 回/h に増加しています。`;
     } else {
       dom.ventilationOverNotice.hidden = true;
     }
 
-    // 5. 部屋図示（SVG）数値バッジ・メタ情報・矢印・サッシ開度
+    // 5. 部屋図示（SVG）現在風量バッジ・メタ情報・矢印・サッシ開度
     const supplyText = formatCompactNumber(result.supplyFlow);
     const draftText = formatCompactNumber(result.draftExhaust);
     const otherText = formatCompactNumber(result.otherExhaust);
@@ -540,13 +784,16 @@
     dom.svgBalanceSupply.textContent = `給気：${supplyText} m³/h`;
     dom.svgBalanceExhaust.textContent = `総排気：${totalExText} m³/h`;
 
+    const isDraftWaiting = transitionState.phase === "waiting_draft";
+    const isFollowWaiting = transitionState.phase === "waiting_follow";
+
     renderFlowArrows(dom.arrowsSupply, {
       flow: result.supplyFlow,
       centerX: 162,
       startY: 108,
       endY: 160,
-      color: "#0284c7",
-      markerId: "arrow-supply",
+      color: isFollowWaiting ? "#ea580c" : "#0284c7",
+      markerId: isFollowWaiting ? "arrow-waiting" : "arrow-supply",
       labelY: 152,
     });
 
@@ -555,8 +802,8 @@
       centerX: 380,
       startY: 204,
       endY: 118,
-      color: "#0f766e",
-      markerId: "arrow-exhaust",
+      color: isDraftWaiting ? "#ea580c" : "#0f766e",
+      markerId: isDraftWaiting ? "arrow-waiting" : "arrow-exhaust",
       labelY: 164,
     });
 
@@ -565,12 +812,12 @@
       centerX: 598,
       startY: 158,
       endY: 108,
-      color: "#0f766e",
-      markerId: "arrow-exhaust",
+      color: isFollowWaiting ? "#ea580c" : "#0f766e",
+      markerId: isFollowWaiting ? "arrow-waiting" : "arrow-exhaust",
       labelY: 152,
     });
 
-    updateSashGraphic(sashOpeningPercent);
+    updateSashGraphic(targetSashOpeningPercent);
 
     // 6. 右側：確定済み条件サマリーと算出値一覧
     const polarityLabel = confirmedRoomParams.polarity === "negative" ? "陰圧" : "陽圧";
@@ -578,7 +825,8 @@
       `${formatCompactNumber(confirmedRoomParams.area)} m² × ${formatCompactNumber(confirmedRoomParams.height)} m ／ ` +
       `設定換気回数 ${formatCompactNumber(confirmedRoomParams.ach)} 回/h ／ ` +
       `${polarityLabel}（設定オフセット ${formatCompactNumber(confirmedRoomParams.offset)} m³/h）／ ` +
-      `サイズ${result.hoodSpec.label}`;
+      `サイズ${result.hoodSpec.label} ／ ` +
+      `遅れ ${formatCompactNumber(confirmedRoomParams.delayDraft)}秒 → ${formatCompactNumber(confirmedRoomParams.delayFollow)}秒`;
 
     dom.metricVolume.textContent = `${volumeText} m³`;
     dom.metricReqExhaust.textContent = `${formatCompactNumber(result.requiredExhaust)} m³/h`;
@@ -596,7 +844,10 @@
     // 7. 計算の内訳メモ
     const operatorChar = confirmedRoomParams.polarity === "negative" ? "−" : "+";
     const offsetText = formatCompactNumber(confirmedRoomParams.offset);
-    if (result.isSupplyClipped) {
+    if (transitionState.phase !== "idle") {
+      dom.noteSupplyFormula.textContent =
+        `過渡状態（風量変化待ち中）：現在は更新途中の給気量 ${supplyText} m³/h と総排気量 ${totalExText} m³/h の差から実オフセットを計算しています。`;
+    } else if (result.isSupplyClipped) {
       dom.noteSupplyFormula.textContent =
         `給気量 ＝ max(0, 実総排気量 ${totalExText} ${operatorChar} 設定オフセット ${offsetText}) ＝ 0 m³/h（※負の値にならないよう下限 0 に制限されているため、実オフセットは ${signedOffsetText} m³/h となります）`;
     } else {
@@ -609,7 +860,7 @@
    * イベントリスナー登録
    * ======================================================================== */
 
-  // スライダー操作：動かした瞬間に確定済み内部パラメータを使って再計算・再描画
+  // スライダー操作：最新目標値へ上書きし、確定済み部屋パラメータに従って段階追従を開始
   dom.sashSlider.addEventListener("input", (event) => {
     const nextValue = Number(event.target.value);
     if (
@@ -617,8 +868,8 @@
       nextValue >= INPUT_RULES.sashOpening.min &&
       nextValue <= INPUT_RULES.sashOpening.max
     ) {
-      sashOpeningPercent = Math.round(nextValue);
-      updateSimulationAndRender();
+      targetSashOpeningPercent = Math.round(nextValue);
+      startOrOverwriteTransition();
     }
   });
 
@@ -628,6 +879,8 @@
     dom.inputHeight,
     dom.inputAch,
     dom.inputOffset,
+    dom.inputDelayDraft,
+    dom.inputDelayFollow,
     dom.inputHoodSize,
     ...dom.polarityInputs,
   ];
@@ -640,20 +893,27 @@
   // ドラフトチャンバーサイズ変更時は、選択中サイズの風量範囲プレビューのみ更新
   dom.inputHoodSize.addEventListener("change", updateSelectedSizePreview);
 
-  // 「部屋情報の再設定」ボタン押下時：検証してすべて有効な場合のみ内部パラメータを更新
+  // 「部屋情報の再設定」ボタン押下時：検証してすべて有効な場合のみ更新し、追従状態をリセットして定常状態から開始
   dom.roomForm.addEventListener("submit", (event) => {
     event.preventDefault();
 
     const validation = validateRoomFormInputs();
     if (!validation.valid) {
       renderValidationErrors(validation.errors);
-      // 内部パラメータは更新せず、現在の確定パラメータ基準の描画を維持する
+      // 内部パラメータ・追従状態は更新しない
       updateSimulationAndRender();
       return;
     }
 
     renderValidationErrors([]);
+    stopTransitionTimer();
     confirmedRoomParams = validation.params;
+
+    const finalTarget = calculateTargetFlows(confirmedRoomParams, targetSashOpeningPercent);
+    currentFlows = { ...finalTarget };
+    transitionState.targetFlows = { ...finalTarget };
+    transitionState.phase = "idle";
+
     updatePendingChangesIndicator();
     updateSimulationAndRender();
   });

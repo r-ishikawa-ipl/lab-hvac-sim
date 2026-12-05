@@ -30,6 +30,26 @@
           </div>
         </div>
 
+        <!-- 追従状態（2段階の通信・風量変化待ち）表示 -->
+        <div id="transition-status-bar" class="transition-bar is-idle" aria-live="polite">
+          <div class="transition-steps">
+            <div id="step1-pill" class="step-pill is-done">
+              <span class="step-num">1</span>
+              <span class="step-text">開度 → ドラフト風量</span>
+              <span id="step1-badge" class="step-state">安定</span>
+            </div>
+            <span class="step-arrow" aria-hidden="true">→</span>
+            <div id="step2-pill" class="step-pill is-done">
+              <span class="step-num">2</span>
+              <span class="step-text">ドラフト → 給気・その他排気</span>
+              <span id="step2-badge" class="step-state">安定</span>
+            </div>
+          </div>
+          <p id="transition-message" class="transition-message">
+            定常状態：すべての風量が安定しています。
+          </p>
+        </div>
+
         <!-- 陰陽圧状態の説明と過剰圧力リスクの注意喚起 -->
         <div class="alerts-stack">
           <p id="pressure-description" class="pressure-description">
@@ -83,6 +103,10 @@
                 <marker id="arrow-exhaust" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
                   <path d="M 0 1 L 10 5 L 0 9 z" fill="#0f766e" />
                 </marker>
+                <!-- オレンジ（風量変化待ち中）矢印先端 -->
+                <marker id="arrow-waiting" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                  <path d="M 0 1 L 10 5 L 0 9 z" fill="#ea580c" />
+                </marker>
                 <!-- 室内の風向補助矢印 -->
                 <marker id="arrow-draft-in" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse">
                   <path d="M 0 1 L 10 5 L 0 9 z" fill="#0d9488" />
@@ -99,21 +123,22 @@
               <text id="svg-room-meta" x="68" y="388" class="svg-room-meta">体積 60 m³ ／ 実換気回数 6.0 回/h</text>
 
               <!-- ========== 1. 給気バルブ（左上ダクト：室内へ給気） ========== -->
-              <g id="duct-supply">
+              <g id="duct-supply" class="duct-group">
                 <!-- ダクト管 -->
-                <rect x="135" y="42" width="54" height="96" fill="#e0f2fe" stroke="#7dd3fc" stroke-width="2" />
+                <rect x="135" y="42" width="54" height="96" class="svg-duct-tube svg-duct-supply" stroke-width="2" />
                 <!-- 電動バルブ記号 -->
                 <g transform="translate(162, 84)">
-                  <circle cx="0" cy="0" r="18" fill="#ffffff" stroke="#0284c7" stroke-width="2.5" />
-                  <line x1="-11" y1="-8" x2="11" y2="8" stroke="#0284c7" stroke-width="2.5" stroke-linecap="round" />
-                  <rect x="-10" y="-27" width="20" height="8" rx="2" fill="#0284c7" />
+                  <circle cx="0" cy="0" r="18" fill="#ffffff" class="svg-valve-ring svg-valve-supply" stroke-width="2.5" />
+                  <line x1="-11" y1="-8" x2="11" y2="8" class="svg-valve-line svg-valve-supply" stroke-width="2.5" stroke-linecap="round" />
+                  <rect x="-10" y="-27" width="20" height="8" rx="2" class="svg-valve-actuator svg-actuator-supply" />
                 </g>
                 <text x="72" y="82" class="svg-duct-title" text-anchor="middle">給気</text>
                 <text x="72" y="98" class="svg-duct-sub" text-anchor="middle">バルブ</text>
+                <text id="svg-supply-wait-label" x="72" y="116" class="svg-wait-label" text-anchor="middle" hidden>風量変化待ち中</text>
 
                 <!-- 給気流量数値バッジ -->
                 <g transform="translate(162, 26)">
-                  <rect x="-56" y="-14" width="112" height="26" rx="13" fill="#0284c7" />
+                  <rect x="-56" y="-14" width="112" height="26" rx="13" class="svg-badge-rect svg-badge-supply" />
                   <text id="svg-supply-badge" x="0" y="4" class="svg-badge-text" text-anchor="middle">260 m³/h</text>
                 </g>
 
@@ -122,18 +147,19 @@
               </g>
 
               <!-- ========== 2. ドラフトチャンバー（中央〜左下の排気設備） ========== -->
-              <g id="duct-draft">
+              <g id="duct-draft" class="duct-group">
                 <!-- 排気ダクト管 -->
-                <rect x="353" y="42" width="54" height="176" fill="#ccfbf1" stroke="#5eead4" stroke-width="2" />
+                <rect x="353" y="42" width="54" height="176" class="svg-duct-tube svg-duct-exhaust" stroke-width="2" />
                 <!-- 排気バルブ/ダンパー表示 -->
                 <g transform="translate(380, 90)">
-                  <circle cx="0" cy="0" r="16" fill="#ffffff" stroke="#0f766e" stroke-width="2.5" />
-                  <line x1="-10" y1="7" x2="10" y2="-7" stroke="#0f766e" stroke-width="2.5" stroke-linecap="round" />
+                  <circle cx="0" cy="0" r="16" fill="#ffffff" class="svg-valve-ring svg-valve-exhaust" stroke-width="2.5" />
+                  <line x1="-10" y1="7" x2="10" y2="-7" class="svg-valve-line svg-valve-exhaust" stroke-width="2.5" stroke-linecap="round" />
                 </g>
+                <text id="svg-draft-wait-label" x="286" y="86" class="svg-wait-label" text-anchor="middle" hidden>風量変化待ち中</text>
 
                 <!-- ドラフトチャンバー排気流量数値バッジ -->
                 <g transform="translate(380, 26)">
-                  <rect x="-62" y="-14" width="124" height="26" rx="13" fill="#0f766e" />
+                  <rect x="-62" y="-14" width="124" height="26" rx="13" class="svg-badge-rect svg-badge-exhaust" />
                   <text id="svg-draft-badge" x="0" y="4" class="svg-badge-text" text-anchor="middle">350 m³/h</text>
                 </g>
 
@@ -179,21 +205,22 @@
               </g>
 
               <!-- ========== 3. その他排気バルブ（右上ダクト：室内から排気） ========== -->
-              <g id="duct-other">
+              <g id="duct-other" class="duct-group">
                 <!-- ダクト管 -->
-                <rect x="571" y="42" width="54" height="96" fill="#ccfbf1" stroke="#5eead4" stroke-width="2" />
+                <rect x="571" y="42" width="54" height="96" class="svg-duct-tube svg-duct-exhaust" stroke-width="2" />
                 <!-- 電動バルブ記号 -->
                 <g transform="translate(598, 84)">
-                  <circle cx="0" cy="0" r="18" fill="#ffffff" stroke="#0f766e" stroke-width="2.5" />
-                  <line x1="-11" y1="8" x2="11" y2="-8" stroke="#0f766e" stroke-width="2.5" stroke-linecap="round" />
-                  <rect x="-10" y="-27" width="20" height="8" rx="2" fill="#0f766e" />
+                  <circle cx="0" cy="0" r="18" fill="#ffffff" class="svg-valve-ring svg-valve-exhaust" stroke-width="2.5" />
+                  <line x1="-11" y1="8" x2="11" y2="-8" class="svg-valve-line svg-valve-exhaust" stroke-width="2.5" stroke-linecap="round" />
+                  <rect x="-10" y="-27" width="20" height="8" rx="2" class="svg-valve-actuator svg-actuator-exhaust" />
                 </g>
                 <text x="674" y="82" class="svg-duct-title" text-anchor="middle">その他</text>
                 <text x="674" y="98" class="svg-duct-sub" text-anchor="middle">排気バルブ</text>
+                <text id="svg-other-wait-label" x="674" y="116" class="svg-wait-label" text-anchor="middle" hidden>風量変化待ち中</text>
 
                 <!-- その他排気流量数値バッジ -->
                 <g transform="translate(598, 26)">
-                  <rect x="-56" y="-14" width="112" height="26" rx="13" fill="#0f766e" />
+                  <rect x="-56" y="-14" width="112" height="26" rx="13" class="svg-badge-rect svg-badge-exhaust" />
                   <text id="svg-other-badge" x="0" y="4" class="svg-badge-text" text-anchor="middle">10 m³/h</text>
                 </g>
 
@@ -252,7 +279,7 @@
           </div>
 
           <p id="sash-help-text" class="sash-help">
-            スライダーを動かすと、右側の「確定済みの部屋情報」をもとに即座に風量と陰陽圧を再計算します。
+            スライダーを動かすと、右側の「確定済みの部屋情報（遅れ時間を含む）」に従って段階的に風量が変化します。
           </p>
         </div>
       </section>
@@ -322,6 +349,30 @@
                 <span class="unit-tag">m³/h</span>
               </div>
             </div>
+
+            <!-- 開度→ドラフト変化の遅れ時間 -->
+            <div class="form-field">
+              <label for="input-delay-draft">
+                開度→ドラフト遅れ
+                <span class="range-hint">（0〜10 秒）</span>
+              </label>
+              <div class="input-with-unit">
+                <input id="input-delay-draft" name="delayDraft" type="number" min="0" max="10" step="any" value="1" required>
+                <span class="unit-tag">秒</span>
+              </div>
+            </div>
+
+            <!-- ドラフト→給気・その他排気変化の遅れ時間 -->
+            <div class="form-field">
+              <label for="input-delay-follow">
+                ドラフト→給気・排気遅れ
+                <span class="range-hint">（0〜10 秒）</span>
+              </label>
+              <div class="input-with-unit">
+                <input id="input-delay-follow" name="delayFollow" type="number" min="0" max="10" step="any" value="2" required>
+                <span class="unit-tag">秒</span>
+              </div>
+            </div>
           </div>
 
           <!-- 陰陽圧の向き（トグル切替） -->
@@ -371,7 +422,7 @@
             <div class="summary-chip">
               <span>確定中の部屋条件</span>
               <strong id="confirmed-summary-text">
-                20 m² × 3 m ／ 設定換気回数 6 回/h ／ 陰圧（オフセット 100 m³/h）／ サイズ小
+                20 m² × 3 m ／ 設定換気回数 6 回/h ／ 陰圧（オフセット 100 m³/h）／ サイズ小 ／ 遅れ 1秒 → 2秒
               </strong>
             </div>
           </div>

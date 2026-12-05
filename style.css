@@ -160,6 +160,123 @@ body {
   border-color: var(--neutral-border);
 }
 
+/* 追従状態（2段階ステップ表示） */
+.transition-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  margin-bottom: 12px;
+  border-radius: var(--radius-md);
+  background-color: var(--bg-subtle);
+  border: 1.5px solid var(--border-light);
+  transition: background-color 0.2s ease, border-color 0.2s ease;
+}
+
+.transition-bar.is-active {
+  background-color: #fff7ed;
+  border-color: #fb923c;
+}
+
+.transition-steps {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.step-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  border: 1.5px solid var(--border-color);
+  background-color: #ffffff;
+  color: var(--text-muted);
+}
+
+.step-num {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.72rem;
+  font-weight: 700;
+  background-color: var(--border-light);
+  color: var(--text-main);
+}
+
+.step-text {
+  font-weight: 700;
+}
+
+.step-state {
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  background-color: #e2e8f0;
+  color: #334155;
+}
+
+.step-pill.is-waiting {
+  border-color: #ea580c;
+  background-color: #ffedd5;
+  color: #9a3412;
+}
+
+.step-pill.is-waiting .step-num {
+  background-color: #ea580c;
+  color: #ffffff;
+}
+
+.step-pill.is-waiting .step-state {
+  background-color: #ea580c;
+  color: #ffffff;
+}
+
+.step-pill.is-pending {
+  border-style: dashed;
+  border-color: #94a3b8;
+  color: #64748b;
+}
+
+.step-pill.is-done {
+  border-color: #86efac;
+  background-color: #f0fdf4;
+  color: #166534;
+}
+
+.step-pill.is-done .step-num {
+  background-color: #16a34a;
+  color: #ffffff;
+}
+
+.step-pill.is-done .step-state {
+  background-color: #dcfce7;
+  color: #166534;
+}
+
+.step-arrow {
+  color: var(--text-light);
+  font-weight: 700;
+}
+
+.transition-message {
+  margin: 0;
+  font-size: 0.84rem;
+  color: var(--text-muted);
+}
+
+.transition-bar.is-active .transition-message {
+  color: #9a3412;
+  font-weight: 700;
+}
+
 /* 説明文・警告バナー */
 .alerts-stack {
   display: flex;
@@ -188,7 +305,8 @@ body {
 .warning-banner[hidden],
 .info-banner[hidden],
 .error-box[hidden],
-.pending-badge[hidden] {
+.pending-badge[hidden],
+.svg-wait-label[hidden] {
   display: none;
 }
 
@@ -352,6 +470,63 @@ body {
   font-size: 12px;
   font-weight: 700;
   fill: #64748b;
+}
+
+/* SVG風路・バルブの通常色と待機中（過渡状態）色変え */
+.svg-duct-supply {
+  fill: #e0f2fe;
+  stroke: #7dd3fc;
+  transition: fill 0.15s ease, stroke 0.15s ease;
+}
+
+.svg-duct-exhaust {
+  fill: #ccfbf1;
+  stroke: #5eead4;
+  transition: fill 0.15s ease, stroke 0.15s ease;
+}
+
+.svg-valve-supply {
+  stroke: #0284c7;
+  transition: stroke 0.15s ease;
+}
+
+.svg-valve-exhaust {
+  stroke: #0f766e;
+  transition: stroke 0.15s ease;
+}
+
+.svg-actuator-supply,
+.svg-badge-supply {
+  fill: #0284c7;
+  transition: fill 0.15s ease;
+}
+
+.svg-actuator-exhaust,
+.svg-badge-exhaust {
+  fill: #0f766e;
+  transition: fill 0.15s ease;
+}
+
+.svg-wait-label {
+  font-size: 11px;
+  font-weight: 700;
+  fill: #c2410c;
+}
+
+.duct-group.is-waiting .svg-duct-tube {
+  fill: #ffedd5;
+  stroke: #fb923c;
+  stroke-dasharray: 5 3;
+}
+
+.duct-group.is-waiting .svg-valve-ring,
+.duct-group.is-waiting .svg-valve-line {
+  stroke: #ea580c;
+}
+
+.duct-group.is-waiting .svg-valve-actuator,
+.duct-group.is-waiting .svg-badge-rect {
+  fill: #ea580c;
 }
 
 .diagram-legend {
